@@ -254,7 +254,7 @@ Never use dashes as punctuation. Do not mention excerpt numbers.`;
     box.insertAdjacentHTML("afterend", extra); scroll();
   }
   /* ---------- verbatim scripts from the apps (never rewritten) ---------- */
-  const SCRIPT_INTENT = /what do i say|what should i say|what can i say|what to say|script|word for word|wording|how do i (ask|book|respond|reply|text)|what do i (text|send)|say to|respond to|reply to|text (him|her|them)|group text|three way|introduce|introductions|referral|nudge|thank/i;
+  const SCRIPT_INTENT = /what do i say|what should i say|what can i say|what to say|script|word for word|wording|how do i (ask|book|respond|reply|text)|what do i (text|send)|say to|respond to|reply to|text (him|her|them)|group text|three way|introduce|introductions|referral|nudge|thank|invit|on (a )?zoom|get (him|her|them|my \\w+) on|get (him|her|them) (to|on)|show (him|her|them|my \\w+) (the|my)|booking|book (a|the|them)|reschedule|cancel|elevator|what do i do when|how do i (get|invite|book|show)/i;
   let lastScript = null;
   function matchScript(query) {
     const t = " " + query.toLowerCase().replace(/[^a-z0-9' ]/g, " ") + " ";
@@ -267,6 +267,14 @@ Never use dashes as punctuation. Do not mention excerpt numbers.`;
     }
     return bs >= 2 ? best : null;
   }
+  function matchScripts(query) {
+    const first = matchScript(query); if (!first) return [];
+    const t = " " + query.toLowerCase().replace(/[^a-z0-9' ]/g, " ") + " ";
+    const qn = new Set(norm(query));
+    const score = (s) => { let sc = 0; for (const k of s.keys) { const kk = k.toLowerCase(); if (t.includes(kk)) sc += kk.split(" ").length * 2 + (kk.length > 5 ? 1 : 0); } if (s.kind === "objection") sc += norm(s.said).filter((w) => qn.has(w)).length * 1.5; return sc; };
+    const top = score(first);
+    return DATA.scripts.filter((s) => score(s) >= top - 0.01).slice(0, 3);
+  }
   function fillName(line, text) {
     const m = text.match(/\b(?:for|to|with|named|called|name is|about|introduce)\s+([A-Z][a-z]{1,15})\b/);
     return m && !/^(Olivia|The|My|A|An|Step|Zoom)$/.test(m[1]) ? line.replace(/\[Name\]/g, m[1]) : line;
@@ -276,7 +284,7 @@ Never use dashes as punctuation. Do not mention excerpt numbers.`;
     const lines = s.lines.map((l) => fillName(l, text));
     const copyAll = encodeURIComponent(lines.join("\n\n").replace(/^"|"$/g, ""));
     const opts = (s.options && s.options.length) ? `<p class="note" style="margin:10px 0 4px">Reason line options, pick one for [reason]:</p><ul class="opts">${s.options.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>` : "";
-    const fu = s.kind === "objection" ? ["Why does this work?", "Help me find where it turned"] : ["Give me the group text", "Give me the call script"];
+    const fu = s.kind === "objection" ? ["Why does this work?", "Help me find where it turned"] : s.kind === "hub" ? ["Give me the booking script", "Give me the 3-way text"] : ["Give me the group text", "Give me the call script"];
     return `<div class="scriptcard"><div class="sc-title">${esc(s.title)}</div>${s.said ? `<div class="sc-sub">They say: "${esc(s.said)}"</div>` : ""}
       ${lines.map((l) => `<div class="script"><span>${esc(l)}</span><button class="copy" type="button" data-copy="${encodeURIComponent(l.replace(/^"|"$/g, ""))}">Copy</button></div>`).join("")}
       ${s.note ? `<p class="note">${esc(s.note)}</p>` : ""}${opts}
@@ -323,9 +331,14 @@ Never use dashes as punctuation. Do not mention excerpt numbers.`;
       addBot(objectionAsk(lastScript.said, res0)); pendingObj = lastScript.said; done(); return;
     }
     else if (SCRIPT_INTENT.test(text) && matchScript(text)) {
-      const sc = matchScript(text);
-      if (words <= 14 || !BRAIN.ready) { await new Promise((r) => setTimeout(r, 250)); addBot(scriptCard(sc, text)); done(); return; }
+      const scs = matchScripts(text), sc = scs[0];
+      if (words <= 14 || !BRAIN.ready) { await new Promise((r) => setTimeout(r, 250)); addBot(scs.map((x) => scriptCard(x, text)).join("")); done(); return; }
       const tt = typing(); try { tt.remove(); await adaptScript(sc, text); } catch (e) { console.warn(e); addBot(scriptCard(sc, text)); } done(); return;
+    }
+    else if (SCRIPT_INTENT.test(text) && !(lastScript && words < 8)) {
+      // asked for a script but the apps have none: show her exact words from the training, never a model-written script
+      const rq0 = rq, res1 = search(rq0, scope, false); await new Promise((r) => setTimeout(r, 300));
+      addBot('<p class="note" style="margin:0 0 8px">The Team RISE app has no script for that, so here is what I say in my training, word for word:</p>' + answer(rq0)); done(); return;
     }
     else if (lastScript && /give me the (group text|call script)|the call script|the group text/i.test(text)) {
       const sc2 = DATA.scripts.find((x) => x.title === (/call/i.test(text) ? "Call after the group text" : "Group text to introduce a business partner"));
