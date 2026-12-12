@@ -118,3 +118,11 @@ button{font:inherit;cursor:pointer}
 .srcs[open]>summary{margin-bottom:8px}
 .ai .cursor{display:inline-block;width:8px;height:1.05em;background:var(--gold);vertical-align:-2px;margin-left:2px;animation:blink 1s steps(2) infinite}
 @keyframes blink{50%{opacity:0}}
+
+.scriptcard{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--navy);border-radius:12px;padding:14px 16px;margin:4px 0 10px}
+.sc-title{font-weight:700;color:var(--navy);margin-bottom:6px}
+.sc-sub{color:var(--mute);font-size:13.5px;margin-bottom:8px}
+.script{display:flex;gap:10px;align-items:flex-start;background:var(--paper);border-radius:10px;padding:10px 12px;margin:8px 0;line-height:1.55}
+.script span{flex:1}
+.copy{border:0;background:var(--navy);color:#fff;border-radius:8px;padding:4px 10px;font-size:12px;flex:none}
+.opts{margin:0 0 4px;padding-left:20px;font-size:14px;line-height:1.5;color:#3a4458}

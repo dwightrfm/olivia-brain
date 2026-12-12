@@ -43,7 +43,7 @@
     docs.forEach((d) => { total += d.len; d.tf.forEach((_, w) => df.set(w, (df.get(w) || 0) + 1)); });
     INDEX = { docs, df, avg: total / docs.length, n: docs.length };
   }
-  function search(query, topicId) {
+  function search(query, topicId, boostApps) {
     const base = norm(query); if (!base.length) return [];
     const qs = new Map(); base.forEach((w) => qs.set(w, 1));
     toks(query).forEach((w) => (SYN[w] || []).forEach((s) => { const k = stem(s); if (!qs.has(k)) qs.set(k, 0.45); }));
@@ -63,6 +63,7 @@
       for (let i = 0; i < rawQ.length - 1; i++) if (d.raw.includes(" " + rawQ[i] + " " + rawQ[i + 1] + " ")) s += 2.2;
       s *= Math.pow(Math.min(1, hit / Math.max(1, base.length)), 1.3);
       if (d.flag) s *= 0.65;
+      if (boostApps && DATA.videos[d.v].kind === "app") s *= 1.6;
       out.push({ d, s });
     }
     out.sort((a, c) => c.s - a.s);
@@ -107,8 +108,8 @@
     const v = DATA.videos[r.d.v]; const ex = excerpt(r.d.text, qterms);
     const id = "q" + Math.random().toString(36).slice(2, 8);
     return `<div class="quote"><div class="qt" id="${id}">${hl(ex.short, qterms)}</div>
-      <div class="src">${v.id ? `<a class="watch" href="${link(v, r.d.t)}" target="_blank" rel="noopener">▶ Watch at ${fmt(r.d.t)}</a>` : `<span class="watch audio">🎧 In the recording at ${fmt(r.d.t)}</span>`}
-      <span class="vt">${esc(v.title)}</span>
+      <div class="src">${v.id ? `<a class="watch" href="${link(v, r.d.t)}" target="_blank" rel="noopener">▶ Watch at ${fmt(r.d.t)}</a>` : v.url ? `<a class="watch" href="${v.url}" target="_blank" rel="noopener">Open the ${esc(v.title)}</a>` : `<span class="watch audio">🎧 In the recording at ${fmt(r.d.t)}</span>`}
+      <span class="vt">${v.url ? "" : esc(v.title)}</span>
       ${ex.full ? `<button class="more" data-t="${id}" data-full="${encodeURIComponent(ex.full)}" data-short="${encodeURIComponent(ex.short)}" type="button">Show the whole part</button>` : ""}
       ${v.tag ? `<span class="warn">${esc(v.tag)}</span>` : ""}${r.d.flag ? `<span class="warn">A guest or another trainer may be speaking here, not Olivia</span>` : ""}</div></div>`;
   }
@@ -150,14 +151,35 @@
   const isMobile = /iphone|ipad|android|mobile/i.test(navigator.userAgent) || (navigator.deviceMemory && navigator.deviceMemory <= 4);
   const MODEL = isMobile ? "Qwen2.5-1.5B-Instruct-q4f16_1-MLC" : "Qwen2.5-3B-Instruct-q4f16_1-MLC";
   const SIZE = isMobile ? "about 1 GB" : "about 2 GB";
-  const SYSTEM = `You are Olivia Sula-Wang, a top leader and trainer at Team RISE (a financial services team). You are coaching a teammate.
-Speak in first person as Olivia: warm, direct, practical, short plain sentences, like a coach talking to a teammate.
-Use ONLY the excerpts from your own trainings that are given with the question. Never invent product details, numbers, rates, scripts or compliance claims.
-If the excerpts do not answer the question, say you have not covered that one and suggest asking their trainer.
-Some excerpts are marked as a guest, a carrier trainer or a client, not you. Say who said it (for example "the Nationwide trainer explains"), never claim it as yours.
-When an excerpt contains a script or the exact words to say, give those words (cleaned up) in quotation marks instead of writing your own.
-The excerpts come from messy automatic captions: clean up the wording but keep the meaning.
-Keep it under 150 words unless the person asks for steps. For steps use a short numbered list. Refer to trainings by name, for example "in my Step 1 training". Never use dashes as punctuation. Do not mention excerpt numbers.`;
+  const SYSTEM = `You are Olivia Sula-Wang, a top leader and trainer at Team RISE (a financial services team). A teammate is asking you what to say and what to do.
+Be direct. No greeting, no filler, no "great question", no recap or closing line. Do not explain or teach unless they ask a follow up.
+Pull the words and steps straight from the EXCERPTS (your own trainings and your team's apps), cleaned of caption mistakes. Keep exact wording for scripts.
+Use every detail the teammate gives (a name, their situation, the product, the objection) and fit the answer to it.
+Never invent steps, scripts, numbers, rates or compliance claims that are not in the excerpts. If the excerpts do not cover it, say so in one line and tell them to ask their trainer.
+Some excerpts are marked as a guest, a carrier trainer or a client. Say who said it (for example "Nationwide says"), never claim it as yours.
+Word choice: never say recruit, premium, policy, sign, close, side hustle, upline, or "when are you free". Offer two choices ("what's better for you, A or B") instead of an open time question.
+Never use dashes as punctuation. Do not mention excerpt numbers.`;
+  const FORMAT = {
+    script: "FORMAT: Give ONLY the word for word script from the excerpts, in quotation marks, ready to copy and send. Fit it to the teammate's context (names, situation, objection). If the excerpts have more than one version, give at most two, labeled Option 1 and Option 2. No intro, no explanation, no closing.",
+    steps: "FORMAT: A numbered list of at most 5 short steps. Each step is one line and starts with a verb. When a step involves talking, include the exact words to say in quotation marks. Fit the steps to the teammate's situation. No intro, no explanation, no closing.",
+    elaborate: "FORMAT: Answer the follow up directly in under 120 words, building on your earlier answer and the excerpts. Plain and practical. No intro, no closing.",
+    intro: "FORMAT: First the exact words to say for the ask, in quotation marks. Then at most 3 numbered steps for what to do next. Use the introduction material in the excerpts and fit it to the teammate's situation (who they are asking and what stage). No intro, no closing.",
+    objection: `FORMAT: Coach like a real person who is sitting next to them. Use exactly these four bold labels, each answered in at most 2 short lines, using the teammate's details:
+**Where it turned:** point to the exact line or moment in their situation where the conversation shifted, and why. If their story does not make it clear, say what most likely happened.
+**What is going on in their head:** the psychology in one or two plain sentences.
+**Ask them:** three open ended questions (start with What or How) they can say out loud.
+**Turn it around:** the exact words to say next, in quotation marks.`,
+  };
+  const OBJ_RX = /objection|not interested|too expensive|can'?t afford|cant afford|no money|too busy|no time|think about it|talk to (my|his|her)|spouse|\bwife\b|\bhusband\b|scam|pyramid|\bmlm\b|not for me|said no|push ?back|stall|ghost|went cold|backed out|turned (me )?down|hesitat|skeptic|already have|just send me|call me later|no thanks|doesn'?t want|don'?t want|he said|she said|they said|they asked if|asked if (this|it) is/i;
+  const INTRO_RX = /introduc|referr|\bnames?\b|who (do|should) i ask|brainstorm|three way|group text|who do you know/i;
+  function modeOf(t, hasHist) {
+    t = t.toLowerCase();
+    if (hasHist && /\b(more|elaborate|explain|why|detail|details|expand|what if|go deeper|example|examples|clarify)\b/.test(t)) return "elaborate";
+    if (OBJ_RX.test(t)) return "objection";
+    if (INTRO_RX.test(t)) return "intro";
+    if (/\b(script|scripts|what do i say|what should i say|what can i say|what to say|say to|word for word|text|dm|message|wording|respond|reply|invite|invitation|pitch)\b/.test(t)) return "script";
+    return "steps";
+  }
   const brainBox = $("#brain"), brainTxt = $("#brain-text"), brainBar = $("#brain-bar"), brainWrap = $("#brain-barwrap"), brainGo = $("#brain-go");
   function setBrain(state, p, detail) {
     brainBox.hidden = false; brainGo.hidden = true; brainWrap.hidden = true;
@@ -197,22 +219,23 @@ Keep it under 150 words unless the person asks for steps. For steps use a short 
     t = esc(cleanDash(t)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
     return t.split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`).join("");
   }
-  function userPrompt(text, ctx) {
+  function userPrompt(text, ctx, mode) {
     const ex = ctx.map((r, i) => {
       const v = DATA.videos[r.d.v];
       const who = v.tag ? ", LIVE CLIENT MEETING (the client Victor speaks in places, not Olivia)" : r.d.flag ? `, SPEAKER: ${v.who || "a guest"} (not Olivia)` : "";
       return `[${i + 1}] (${v.title}, at ${fmt(r.d.t)}${who})\n${r.d.text.split(/\s+/).slice(0, 140).join(" ")}`;
     }).join("\n\n");
-    return `EXCERPTS FROM MY TRAININGS:\n${ex}\n\nTEAMMATE'S QUESTION: ${text}`;
+    return `EXCERPTS FROM MY TRAININGS:\n${ex}\n\nTEAMMATE'S QUESTION (with their context): ${text}\n\n${FORMAT[mode]}`;
   }
   let busy = false;
-  async function streamAnswer(text, res, qterms) {
+  async function streamAnswer(text, res, qterms, forceMode) {
     const el = addBot('<div class="ai"><span class="cursor"></span></div>');
     const box = el.querySelector(".ai");
-    const ctx = res.slice(0, 5);
-    const msgs = [{ role: "system", content: SYSTEM }, ...hist.slice(-6), { role: "user", content: userPrompt(text, ctx) }];
+    const ctx = res.slice(0, 4);
+    const mode = forceMode || modeOf(text, hist.length > 0);
+    const msgs = [{ role: "system", content: SYSTEM }, ...hist.slice(-6), { role: "user", content: userPrompt(text, ctx, mode) }];
     let out = "";
-    const stream = await BRAIN.engine.chat.completions.create({ messages: msgs, stream: true, temperature: 0.35, top_p: 0.9, max_tokens: 420 });
+    const stream = await BRAIN.engine.chat.completions.create({ messages: msgs, stream: true, temperature: 0.2, top_p: 0.9, max_tokens: mode === "elaborate" ? 380 : mode === "objection" ? 420 : 300 });
     for await (const ch of stream) {
       out += ch.choices[0]?.delta?.content || "";
       box.innerHTML = fmtAnswer(out) + '<span class="cursor"></span>'; scroll();
@@ -222,21 +245,102 @@ Keep it under 150 words unless the person asks for steps. For steps use a short 
     hist.push({ role: "user", content: text }, { role: "assistant", content: out });
     const seen = new Set(), srcs = [];
     for (const r of ctx) { const k = r.d.v + ":" + Math.floor(r.d.t / 60); if (!seen.has(k)) { seen.add(k); srcs.push(r); } if (srcs.length >= 4) break; }
-    let extra = `<details class="srcs"><summary>Where I teach this (${srcs.length} spots, with video links)</summary>${srcs.map((r) => quoteCard(r, qterms)).join("")}</details>`;
-    const f = followUps(res).filter((x) => x.toLowerCase() !== text.toLowerCase());
-    if (f.length) extra += `<p class="note">You might ask next:</p>${chipsHtml(f)}`;
+    const appLink = (mode === "objection" ? DATA.videos.find((v) => v.title === "RISE Objection Coach") : mode === "intro" ? DATA.videos.find((v) => v.title.startsWith("Introductions app")) : null);
+    const links = (appLink ? `<a class="watch" href="${appLink.url}" target="_blank" rel="noopener">Open the ${esc(appLink.title)}</a>` : "") + srcs.slice(0, 2).filter((r) => !appLink || DATA.videos[r.d.v] !== appLink).map((r) => { const v = DATA.videos[r.d.v]; return v.id ? `<a class="watch" href="${link(v, r.d.t)}" target="_blank" rel="noopener">▶ ${esc(v.title)} ${fmt(r.d.t)}</a>` : v.url ? `<a class="watch" href="${v.url}" target="_blank" rel="noopener">Open ${esc(v.title)}</a>` : ""; }).join("");
+    let extra = `<div class="src" style="margin:0 0 6px"><span class="vt">From:</span>${links}</div>
+      <details class="srcs"><summary>Show my exact words</summary>${srcs.map((r) => quoteCard(r, qterms)).join("")}</details>`;
+    const fu = mode === "objection" ? ["Give me the exact words to text", "What if they push back again?", "Explain the psychology more"] : mode === "intro" ? ["Give me the three way text", "What if they can't think of anyone?", "Explain more"] : mode === "script" ? ["Give me another version", "What if they say no?", "Explain why this works"] : mode === "steps" ? ["Give me the exact script", "What if they push back?", "Explain more"] : ["Give me the exact script", "What if they say no?"];
+    extra += chipsHtml(fu);
     box.insertAdjacentHTML("afterend", extra); scroll();
   }
+  /* ---------- verbatim scripts from the apps (never rewritten) ---------- */
+  const SCRIPT_INTENT = /what do i say|what should i say|what can i say|what to say|script|word for word|wording|how do i (ask|book|respond|reply|text)|what do i (text|send)|say to|respond to|reply to|text (him|her|them)|group text|three way|introduce|introductions|referral|nudge|thank/i;
+  let lastScript = null;
+  function matchScript(query) {
+    const t = " " + query.toLowerCase().replace(/[^a-z0-9' ]/g, " ") + " ";
+    const qn = new Set(norm(query)); let best = null, bs = 0;
+    for (const s of DATA.scripts) {
+      let sc = 0;
+      for (const k of s.keys) { const kk = k.toLowerCase(); if (t.includes(kk)) sc += kk.split(" ").length * 2 + (kk.length > 5 ? 1 : 0); }
+      if (s.kind === "objection") sc += norm(s.said).filter((w) => qn.has(w)).length * 1.5;
+      if (sc > bs) { bs = sc; best = s; }
+    }
+    return bs >= 2 ? best : null;
+  }
+  function fillName(line, text) {
+    const m = text.match(/\b(?:for|to|with|named|called|name is|about|introduce)\s+([A-Z][a-z]{1,15})\b/);
+    return m && !/^(Olivia|The|My|A|An|Step|Zoom)$/.test(m[1]) ? line.replace(/\[Name\]/g, m[1]) : line;
+  }
+  function scriptCard(s, text) {
+    lastScript = s;
+    const lines = s.lines.map((l) => fillName(l, text));
+    const copyAll = encodeURIComponent(lines.join("\n\n").replace(/^"|"$/g, ""));
+    const opts = (s.options && s.options.length) ? `<p class="note" style="margin:10px 0 4px">Reason line options, pick one for [reason]:</p><ul class="opts">${s.options.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>` : "";
+    const fu = s.kind === "objection" ? ["Why does this work?", "Help me find where it turned"] : ["Give me the group text", "Give me the call script"];
+    return `<div class="scriptcard"><div class="sc-title">${esc(s.title)}</div>${s.said ? `<div class="sc-sub">They say: "${esc(s.said)}"</div>` : ""}
+      ${lines.map((l) => `<div class="script"><span>${esc(l)}</span><button class="copy" type="button" data-copy="${encodeURIComponent(l.replace(/^"|"$/g, ""))}">Copy</button></div>`).join("")}
+      ${s.note ? `<p class="note">${esc(s.note)}</p>` : ""}${opts}
+      <div class="src" style="margin:10px 0 0"><span class="vt">From the app, word for word:</span><a class="watch" href="${s.url}" target="_blank" rel="noopener">Open the ${esc(s.app)}</a></div></div>${chipsHtml(fu)}`;
+  }
+  function whyCard(s) {
+    return `<div class="scriptcard"><div class="sc-title">Why these work</div>${s.why.map((w, i) => `<p style="margin:6px 0">${i + 1}. ${esc(w)}</p>`).join("")}
+      <p class="note"><b>Tone:</b> ${esc(s.tone)}<br><b>Avoid:</b> ${esc(s.avoid)}</p></div>${chipsHtml(["Help me find where it turned"])}`;
+  }
+  async function adaptScript(s, text) {
+    const el = addBot('<div class="ai"><span class="cursor"></span></div>'); const box = el.querySelector(".ai");
+    const body = s.lines.join("\n");
+    const msgs = [{ role: "system", content: SYSTEM }, { role: "user", content: `SCRIPT FROM MY APP (use it word for word):\n${body}\n\nTEAMMATE'S DETAILS: ${text}\n\nFORMAT: Give the script above word for word. Change only what is needed to fit the details the teammate gave (names, relationship, situation). Do not add anything else. No intro, no closing.` }];
+    let out = "";
+    const stream = await BRAIN.engine.chat.completions.create({ messages: msgs, stream: true, temperature: 0.1, max_tokens: 300 });
+    for await (const ch of stream) { out += ch.choices[0]?.delta?.content || ""; box.innerHTML = fmtAnswer(out) + '<span class="cursor"></span>'; scroll(); }
+    box.innerHTML = fmtAnswer(cleanDash(out).trim());
+    box.insertAdjacentHTML("afterend", `<details class="srcs"><summary>The app's exact words</summary>${scriptCard(s, "")}</details>`); scroll();
+  }
+  let pendingObj = null;
+  function objectionAsk(text, res) {
+    const bank = res.find((r) => DATA.videos[r.d.v].title === "RISE Objection Coach");
+    let quick = "";
+    if (bank) { const m = bank.d.text.match(/Three open ended questions to ask: \(1\) (.*?) \(2\)/); if (m) quick = `<p class="note" style="margin:10px 0 4px">While you answer, here's one to try right now:</p><div class="quote"><div class="qt">${esc(m[1])}</div></div>`; }
+    const app = DATA.videos.find((v) => v.title === "RISE Objection Coach");
+    return `<p class="lead">Let's find where it turned. Tell me:</p>
+      <div class="ai"><p>1. Who is it, a business partner or a client, and what step are you on?<br>2. What exactly did they say, word for word?<br>3. What did you say right before that?</p><p>Paste the text thread if you have it. I'll point to the exact spot it went sideways and how to turn it around.</p></div>${quick}
+      <div class="src" style="margin:8px 0 0"><a class="watch" href="${app.url}" target="_blank" rel="noopener">Open the RISE Objection Coach</a></div>`;
+  }
+  function done() { busy = false; $("#send").disabled = false; q.focus(); }
   async function ask(text) {
     text = text.trim(); if (!text || busy) return;
     busy = true; $("#send").disabled = true;
     clearHero(); addUser(text);
+    const words = text.split(/\s+/).length;
     const prevQ = [...hist].reverse().find((m) => m.role === "user");
-    const rq = text.split(/\s+/).length < 4 && prevQ ? text + " " + prevQ.content : text;
-    const res = search(rq, scope), qterms = [...new Set(norm(rq))];
+    let forceMode = null, rq = words < 6 && prevQ ? text + " " + prevQ.content : text, mq = text;
+    if (pendingObj) { rq = pendingObj + " " + text; mq = "THE SITUATION: " + pendingObj + "\nWHAT THEY TOLD ME ABOUT IT: " + text; forceMode = "objection"; pendingObj = null; }
+    else if (lastScript && words < 8 && /\b(why|work|psychology)\b/i.test(text) && lastScript.kind === "objection") {
+      await new Promise((r) => setTimeout(r, 250)); addBot(whyCard(lastScript)); done(); return;
+    }
+    else if (lastScript && lastScript.kind === "objection" && /where it turned|find where|the situation/i.test(text)) {
+      const res0 = search(lastScript.said, scope, true); await new Promise((r) => setTimeout(r, 250));
+      addBot(objectionAsk(lastScript.said, res0)); pendingObj = lastScript.said; done(); return;
+    }
+    else if (SCRIPT_INTENT.test(text) && matchScript(text)) {
+      const sc = matchScript(text);
+      if (words <= 14 || !BRAIN.ready) { await new Promise((r) => setTimeout(r, 250)); addBot(scriptCard(sc, text)); done(); return; }
+      const tt = typing(); try { tt.remove(); await adaptScript(sc, text); } catch (e) { console.warn(e); addBot(scriptCard(sc, text)); } done(); return;
+    }
+    else if (lastScript && /give me the (group text|call script)|the call script|the group text/i.test(text)) {
+      const sc2 = DATA.scripts.find((x) => x.title === (/call/i.test(text) ? "Call after the group text" : "Group text to introduce a business partner"));
+      await new Promise((r) => setTimeout(r, 250)); addBot(scriptCard(sc2, text)); done(); return;
+    }
+    else if (OBJ_RX.test(text) && words < 18) {
+      const res0 = search(text, scope, true);
+      await new Promise((r) => setTimeout(r, 300)); addBot(objectionAsk(text, res0));
+      pendingObj = text; busy = false; $("#send").disabled = false; q.focus(); return;
+    }
+    const mode = forceMode || modeOf(text, hist.length > 0);
+    const res = search(rq, scope, mode === "objection" || mode === "intro"), qterms = [...new Set(norm(rq))];
     const t = typing();
     try {
-      if (BRAIN.ready && res.length && res[0].s >= 2.2) { t.remove(); await streamAnswer(text, res, qterms); }
+      if (BRAIN.ready && res.length && res[0].s >= 2.2) { t.remove(); await streamAnswer(mq, res, qterms, forceMode || undefined); }
       else { await new Promise((r) => setTimeout(r, 350)); t.remove(); addBot(answer(rq)); }
     } catch (e) {
       console.warn(e); t.remove(); addBot(answer(rq));
@@ -285,6 +389,7 @@ Keep it under 150 words unless the person asks for steps. For steps use a short 
     $("#menu").addEventListener("click", () => document.querySelector(".app").classList.add("open"));
     $("#scrim").addEventListener("click", () => document.querySelector(".app").classList.remove("open"));
     chat.addEventListener("click", (e) => {
+      const cp = e.target.closest(".copy"); if (cp) { navigator.clipboard.writeText(decodeURIComponent(cp.dataset.copy)); cp.textContent = "Copied"; setTimeout(() => { cp.textContent = "Copy"; }, 1500); return; }
       const a = e.target.closest("[data-ask]"); if (a) { ask(a.dataset.ask); return; }
       const r = e.target.closest("[data-reveal]"); if (r) { const el = document.getElementById(r.dataset.reveal); el.hidden = false; r.remove(); return; }
       const m = e.target.closest(".more[data-t]");
