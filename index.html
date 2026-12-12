@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Ask Olivia | Team RISE</title>
+<link rel="icon" href="olivia.jpg" type="image/jpeg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="app" class="app" hidden>
+  <div id="scrim" class="scrim"></div>
+  <aside id="side" class="side" aria-label="Topics">
+    <div class="brand">
+      <img src="olivia.jpg" alt="" class="brand-avatar">
+      <div><div class="brand-name">Ask Olivia</div><div class="brand-sub">Team RISE coach</div></div>
+    </div>
+    <button id="new-chat" class="new-chat" type="button">+ New chat</button>
+    <div class="side-label">Topics</div>
+    <nav id="topics" class="topics"></nav>
+    <div class="side-foot">Every answer is pulled from Olivia's own training videos, with the exact spot to watch.</div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <button id="menu" class="menu" type="button" aria-label="Open topics">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div id="top-title" class="top-title">All topics</div>
+      <div class="top-tag">Team RISE only</div>
+    </header>
+
+    <section id="chat" class="chat" aria-live="polite"></section>
+
+    <footer class="composer-wrap">
+      <div id="brain" class="brain" hidden>
+        <span id="brain-text"></span>
+        <div class="bar" id="brain-barwrap" hidden><i id="brain-bar"></i></div>
+        <button id="brain-go" type="button" hidden>Turn on AI brain</button>
+      </div>
+      <div id="scope" class="scope" hidden>
+        <span>Searching in: <b id="scope-name"></b></span>
+        <button id="scope-clear" type="button">All topics</button>
+      </div>
+      <form id="composer" class="composer" autocomplete="off">
+        <textarea id="q" rows="1" placeholder="Ask Olivia anything..." aria-label="Your question"></textarea>
+        <button id="send" type="submit" aria-label="Send">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </form>
+      <div class="fine">Olivia answers from her real training videos and shows where. Always confirm product and compliance details with your trainer.</div>
+    </footer>
+  </main>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
